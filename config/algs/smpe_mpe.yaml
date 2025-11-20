@@ -1,0 +1,88 @@
+# --- Central-V specific parameters ---
+game: "mpe"
+action_selector: "soft_policies"
+mask_before_softmax: True
+
+mac: "basic_mac"
+agent: "rnn_ns"       # SL: rnn, spread: rnn_ns
+
+use_cuda: False
+
+runner: "parallel"
+
+buffer_size: 20
+batch_size_run: 20
+batch_size: 20
+
+# env_args:
+
+#   state_last_action: False # critic adds last action internally
+
+# update the target network every {} training steps
+target_update_interval_or_tau: 0.01
+target_update_filter: 150000  # 150000           
+period_filter_update: 20000   # 20000   50000               
+update_filter_critic: 1      # 200000    
+stop_time_vae: 100000000000000
+lr: 0.0005
+
+obs_agent_id: True
+obs_last_action: False
+obs_individual_obs: False
+
+agent_output_type: "pi_logits"
+learner: "actor_critic_learner"
+entropy_coef: 0.01
+use_rnn: True
+standardise_returns: False
+standardise_rewards: True  
+q_nstep: 5    # 1 corresponds to normal r + gamma * V
+critic_type: "cv_critic"
+
+name: "smpe"
+
+use_dynamics: True
+use_w: True
+use_w_critic: True
+use_intrinsic: False    
+use_z_inputs: True
+use_clip_weights: True
+use_2layer_filter: True
+
+clip_min: 0.1   # 0.1
+clip_max: 1
+
+hidden_dim: 128
+latent_dim: 64    
+
+dynamics_controller: "vae_controller"
+lr_state_vae: 0.0005
+lr_agent_model: 0.0005
+lr_filter: 0.0005     # 0.00001    
+lr_w_critic: 0.0000005     # 0.00001    0.0000005
+
+state_epochs: 10              
+agent_epochs: 15               
+
+state_vae_batch_size: 15
+agent_vae_batch_size: 15
+
+state_vae_update_period: 2000   
+agent_vae_update_period: 2000  
+
+t_max: 10050000                         # 10050000 (spread-5)
+stop_train_state_vae: 550000000
+
+l2_lambda: 0.1  # 0.1
+lambda_rec: 1
+kl_prior_agents_lambda: 0.001
+lambda_kl_loss_state: 0.1
+lambda_kl_loss_obs: 0.1         
+lambda_aux_loss: 1
+lambda_w_critic: 0.001   
+z_rew_coeff: 0.0                
+obs_rew_coeff: 0.
+
+# Low-rank bottleneck verification (JiT-style minimal implementation)
+use_low_rank_verify: True  # Enable low-rank verification
+low_rank_rank: 16  # Low-rank dimension (core hyperparameter, MPE uses 16, other environments can use 24)
