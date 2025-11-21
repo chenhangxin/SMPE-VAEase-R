@@ -73,15 +73,15 @@ def run(_run, _config, _log):
 
     args.unique_token = unique_token
     if args.use_tensorboard:
-        # Linus Torvalds approved: 简化路径逻辑，消除重复的特殊情况处理D:\SMPE-R\results
-        tb_logs_direc = os.path.join("D:\\SMPE-R\\results\\tb_Log", safe_name, safe_map_name)
+        # Linus Torvalds approved: 简化路径逻辑，消除重复的特殊情况处理D:\SMPE-VAEase-R\smpe-main
+        tb_logs_direc = os.path.join("D:\\SMPE-VAEase-R\\results\\tb_Log", safe_name, safe_map_name)
         tb_exp_direc = os.path.join(tb_logs_direc, f"{current_time}_seed{_config['seed']}")
         os.makedirs(tb_exp_direc, exist_ok=True)
         logger.setup_tb(tb_exp_direc)
 
 
     # Linus Torvalds approved: 简化sacred路径逻辑，使用统一的基础路径
-    sacred_basedir = os.path.join("D:\\SMPE-R\\results\\sacred", safe_name, safe_map_name)
+    sacred_basedir = os.path.join("D:\\SMPE-VAEase-R\\results\\sacred", safe_name, safe_map_name)
     logger.setup_sacred(_run, basedir=sacred_basedir)
 
 

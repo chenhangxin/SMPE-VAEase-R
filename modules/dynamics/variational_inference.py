@@ -76,7 +76,12 @@ class VAE(nn.Module):
 
     def forward(self, x, test_mode=False):
         z, mu, sigma = self.encoder(x, test_mode)
-        return self.decoder(z), z, mu, sigma
+        # VAEase variance gating: z̃ = (1 - σ_z) ⊙ z (Task 1.1)
+        # Stability enhancement (Task 1.3): Clamp sigma to [0, 1] to prevent extreme values
+        # This ensures the gating mechanism works correctly during training convergence
+        sigma = th.clamp(sigma, 0.0, 1.0)  # Prevent sigma > 1 (negative tilde_z) or sigma < 0
+        tilde_z = (1.0 - sigma) * z
+        return self.decoder(tilde_z), tilde_z, mu, sigma
 
 
 class VariationalEncoder_RNN(nn.Module):
@@ -124,7 +129,11 @@ class Variational_Encoder_Decoder_RNN(nn.Module):
 
     def forward(self, x, hidden_state):
         z, hidden_state, mu, sigma = self.encoder(x, hidden_state)
-        return self.decoder(z), hidden_state, z, mu, sigma
+        # VAEase variance gating: z̃ = (1 - σ_z) ⊙ z (Task 1.1)
+        # Stability enhancement (Task 1.3): Clamp sigma to [0, 1] to prevent extreme values
+        sigma = th.clamp(sigma, 0.0, 1.0)  # Prevent sigma > 1 (negative tilde_z) or sigma < 0
+        tilde_z = (1.0 - sigma) * z
+        return self.decoder(tilde_z), hidden_state, tilde_z, mu, sigma
 
 
 class Variational_Encoder_Decoder(nn.Module):
@@ -136,7 +145,11 @@ class Variational_Encoder_Decoder(nn.Module):
 
     def forward(self, x):
         z, mu, sigma = self.encoder(x)
-        return self.decoder(z), z, mu, sigma
+        # VAEase variance gating: z̃ = (1 - σ_z) ⊙ z (Task 1.1)
+        # Stability enhancement (Task 1.3): Clamp sigma to [0, 1] to prevent extreme values
+        sigma = th.clamp(sigma, 0.0, 1.0)  # Prevent sigma > 1 (negative tilde_z) or sigma < 0
+        tilde_z = (1.0 - sigma) * z
+        return self.decoder(tilde_z), tilde_z, mu, sigma
 
 
 def kl_distance(mu1, sigma1, mu2, sigma2):

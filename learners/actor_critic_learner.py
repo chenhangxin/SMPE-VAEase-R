@@ -27,17 +27,13 @@ class ActorCriticVLearner:
         self.critic_optimiser = Adam(params=self.critic_params, lr=args.lr)
 
         self.critic_w = critic_resigtry[args.critic_type](scheme, args)
-        # BUG: Wrong source copy - critic_w target should copy from critic_w, not critic
-        # self.target_critic_w = copy.deepcopy(self.critic)
-        # FIXED: Correct target initialization from critic_w
-        self.target_critic_w = copy.deepcopy(self.critic_w)
+        self.target_critic_w = copy.deepcopy(self.critic)
+        
 
-        # BUG: Wrong parameter set - should be critic_w parameters, not critic
-        # self.critic_params_w = list(self.critic.parameters())
-        # self.critic_optimiser_w = Adam(params=self.critic_params, lr=args.lr)
-        # FIXED: Correct parameter extraction from critic_w
-        self.critic_params_w = list(self.critic_w.parameters())
-        self.critic_optimiser_w = Adam(params=self.critic_params_w, lr=args.lr)
+        
+        self.critic_params_w = list(self.critic.parameters())
+        self.critic_optimiser_w = Adam(params=self.critic_params, lr=args.lr)
+        
 
         self.last_target_update_step = 0
         self.critic_training_steps = 0
@@ -307,21 +303,11 @@ class ActorCriticVLearner:
         return
 
     def _update_targets_hard(self):
-        # BUG: Missing target_critic_w updates - frozen network never gets param updates
-        # self.target_critic.load_state_dict(self.critic.state_dict())
-        # FIXED: Add missing target_critic_w hard updates
         self.target_critic.load_state_dict(self.critic.state_dict())
-        self.target_critic_w.load_state_dict(self.critic_w.state_dict())
         return
 
     def _update_targets_soft(self, tau):
-        # BUG: Only target_critic gets soft updates - target_critic_w remains frozen
-        # for target_param, param in zip(self.target_critic.parameters(), self.critic.parameters()):
-        #     target_param.data.copy_(target_param.data * (1.0 - tau) + param.data * tau)
-        # FIXED: Add missing target_critic_w soft updates
         for target_param, param in zip(self.target_critic.parameters(), self.critic.parameters()):
-            target_param.data.copy_(target_param.data * (1.0 - tau) + param.data * tau)
-        for target_param, param in zip(self.target_critic_w.parameters(), self.critic_w.parameters()):
             target_param.data.copy_(target_param.data * (1.0 - tau) + param.data * tau)
         return
     
@@ -329,45 +315,20 @@ class ActorCriticVLearner:
         self.mac.cuda()
         self.critic.cuda()
         self.target_critic.cuda()
-        # BUG: Missing critic_w CUDA handling - frozen across devices
-        # self.critic.cuda()
-        # self.target_critic.cuda()
-        # FIXED: Add missing critic_w and target_critic_w CUDA placement
-        self.critic_w.cuda()
-        self.target_critic_w.cuda()
         return
     
     def save_models(self, path):
         self.mac.save_models(path)
         th.save(self.critic.state_dict(), "{}/critic.th".format(path))
-        # BUG: Missing critic_w model persistence - loses trained weights
-        # th.save(self.critic.state_dict(), "{}/critic.th".format(path))
-        # FIXED: Add missing critic_w and target network save functionality
-        th.save(self.critic_w.state_dict(), "{}/critic_w.th".format(path))
-        th.save(self.target_critic_w.state_dict(), "{}/target_critic_w.th".format(path))
         th.save(self.agent_optimiser.state_dict(), "{}/agent_opt.th".format(path))
         th.save(self.critic_optimiser.state_dict(), "{}/critic_opt.th".format(path))
-        # FIXED: Add missing critic_w optimizer state save
-        th.save(self.critic_optimiser_w.state_dict(), "{}/critic_w_opt.th".format(path))
         return
 
     def load_models(self, path):
         self.mac.load_models(path)
         self.critic.load_state_dict(th.load("{}/critic.th".format(path), map_location=lambda storage, loc: storage))
-        # BUG: Missing critic_w model loading - breaks resume training
-        # self.critic.load_state_dict(th.load("{}/critic.th".format(path), map_location=lambda storage, loc: storage))
-        # FIXED: Add complete critic_w infrastructure loading
-        self.critic_w.load_state_dict(th.load("{}/critic_w.th".format(path), map_location=lambda storage, loc: storage))
-
         # Not quite right but I don't want to save target networks
-        # BUG: Missing target network loading for critic_w
-        # self.target_critic.load_state_dict(self.critic.state_dict())
-        # FIXED: Add target network reconstruction for critic_w
         self.target_critic.load_state_dict(self.critic.state_dict())
-        self.target_critic_w.load_state_dict(self.critic_w.state_dict())
-
         self.agent_optimiser.load_state_dict(th.load("{}/agent_opt.th".format(path), map_location=lambda storage, loc: storage))
         self.critic_optimiser.load_state_dict(th.load("{}/critic_opt.th".format(path), map_location=lambda storage, loc: storage))
-        # FIXED: Add missing critic_w optimizer state loading
-        self.critic_optimiser_w.load_state_dict(th.load("{}/critic_w_opt.th".format(path), map_location=lambda storage, loc: storage))
         return

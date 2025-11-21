@@ -11,6 +11,7 @@ _particles = {
     "simple_reference": "SimpleReference-v0",
     "simple_speaker_listener": "SimpleSpeakerListener-v0",
     "simple_spread": "SimpleSpread-v0",
+    "simple_spread4": "SimpleSpread4-v0",
     "simple_spread5": "SimpleSpread5-v0",
     "simple_spread8": "SimpleSpread8-v0",
     "simple_tag": "SimpleTag-v0",

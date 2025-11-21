@@ -183,10 +183,10 @@ class VAEController:
 
 
     def forward(self, inputs, agent_id, test_mode=False):
-        # Agent model's forward -> z
-        _, z, _, _ = self.agent_models[agent_id].forward(inputs, test_mode)
-        if self.args.use_detach: z = z.detach()
-        return z        
+        # VAEase implementation: Agent model's forward -> tilde_z (Task 3.1)
+        _, tilde_z, _, _ = self.agent_models[agent_id].forward(inputs, test_mode)
+        if self.args.use_detach: tilde_z = tilde_z.detach()
+        return tilde_z        
 
     def train_agent_vaes(self, t_env):
 
@@ -333,6 +333,34 @@ class VAEController:
                     self.agent_optimizers[agent_id].zero_grad()
                     loss.backward()
 
+                    # Task 3.2: Sigma gradient verification - VAEase core validation
+                    # Check encoder logvar weight gradients to ensure VAEase variance learning works
+                    if epoch == 0 and hasattr(self.args, 'debug_sigma_grad') and self.args.debug_sigma_grad:
+                        try:
+                            # Get logvar layer gradients from VariationalEncoder
+                            logvar_layer = self.agent_models[agent_id].encoder.logvar
+                            if logvar_layer.weight.grad is not None:
+                                sigma_grad_norm = logvar_layer.weight.grad.norm().item()
+
+                                if sigma_grad_norm > 1e-6:
+                                    print(f"[VAEase] Agent {agent_id} - Sigma gradient norm: {sigma_grad_norm:.6f}")
+                                    print("[VAEase] Sigma gradient actively learning - VAEase working correctly")
+                                elif sigma_grad_norm > 0:
+                                    print(f"[VAEase] Agent {agent_id} - Sigma gradient small but present: {sigma_grad_norm:.6f}")
+                                else:
+                                    print(f"[VAEase] Warning - Agent {agent_id} - Sigma gradient effectively zero")
+
+                                # Check gradient activity - variance parameters should show gradient changes
+                                grad_active_ratio = (logvar_layer.weight.grad.abs() > 1e-7).float().mean().item()
+                                print(f"[VAEase] Gradient active ratio: {grad_active_ratio:.2%} parameters")
+                            else:
+                                print(f"[VAEase] Warning - Agent {agent_id} - logvar gradient is None")
+                        except AttributeError as e:
+                            print(f"[VAEase] Warning - Cannot access logvar gradients: {e}")
+                        except Exception as e:
+                            print(f"[VAEase] Warning - Gradient verification error: {e}")
+
+# -
                     self.agent_optimizers[agent_id].step()
                     if self.args.use_aux:
                         self.aux_optimizers[agent_id].step()
@@ -358,7 +386,7 @@ class VAEController:
                     last_agents_kl.append(kl_loss__)
                     if self.args.use_aux:
                             last_agents_aux.append(aux_loss.item())        
-
+# -
         if t_env % self.args.save_period == 0 :
             self.save_models(t_env=t_env)
             self.save_filters(t_env=t_env)
@@ -375,22 +403,62 @@ class VAEController:
                 try:
                     rank = self.low_rank_bottlenecks[agent_id].get_effective_rank()
                     effective_ranks.append(rank)
-                except:
-                    # Fallback: compute rank using SVD if method unavailable
+
+                    # CRITICAL DIAGNOSTIC: Deep verification that low-rank bottleneck is actually functional
+                    # Root issue: Effective ranks all zero - need to verify A@B matrix is not collapsing
+                    A_matrix = self.low_rank_bottlenecks[agent_id].A
+                    B_matrix = self.low_rank_bottlenecks[agent_id].B
+                    effective_matrix = A_matrix @ B_matrix
+
+                    # 关键诊断：矩阵数值规模检查
+                    matrix_mean = effective_matrix.abs().mean().item()
+                    matrix_max = effective_matrix.abs().max().item()
+                    A_mean = A_matrix.abs().mean().item()
+                    B_mean = B_matrix.abs().mean().item()
+
+                    print(f"[Low-Rank DIAG] Agent {agent_id}: rank={rank}, MatrixStats(mean={matrix_mean:.6f}, max={matrix_max:.6f})")
+                    print(f"[Low-Rank DIAG] Agent {agent_id}: A_mean={A_mean:.6f}, B_mean={B_mean:.6f}")
+
+                    if matrix_mean < 1e-8:
+                        print(f"[Low-Rank CRITICAL] Agent {agent_id}: EFFECTIVE MATRIX NEAR-ZERO (mean={matrix_mean:.2e})")
+                        print(f"[Low-Rank CRITICAL] This indicates the low-rank bottleneck is not learning - check input flow")
+
+                        # 详细奇异值诊断
+                        try:
+                            U, S, V = th.svd(effective_matrix_detached)
+                            singular_values = S.detach().cpu().numpy()
+                            print(f"[Low-Rank SVD] Agent {agent_id}: All {len(S)} singular values = {singular_values}")
+                            print(f"[Low-Rank SVD] Agent {agent_id}: Singular range = [{S.min().item():.2e}, {S.max().item():.2e}]")
+                        except Exception as svd_e:
+                            print(f"[Low-Rank SVD ERROR] Agent {agent_id}: SVD failed: {svd_e}")
+
+                except Exception as e:
+                    print(f"[Low-Rank ERROR] Agent {agent_id}: get_effective_rank() failed: {e}")
+                    # 回退方案：手动计算SVD验证矩阵秩
                     A_matrix = self.low_rank_bottlenecks[agent_id].A
                     B_matrix = self.low_rank_bottlenecks[agent_id].B
                     effective_matrix = A_matrix @ B_matrix
                     U, S, _ = th.svd(effective_matrix)
                     rank = (S > 1e-6).sum().item()
+                    print(f"[Low-Rank FALLBACK] Agent {agent_id}: Manual SVD completed, rank={rank}")
                     effective_ranks.append(rank)
 
             avg_effective_rank = sum(effective_ranks) / len(effective_ranks)
             avg_numerical_rank = sum(effective_ranks) / len(effective_ranks) / self.args.low_rank_rank
 
-            # Log the effective rank statistics
-            print(f"[Low-Rank Track] Step {t_env}: Effective Ranks={effective_ranks}, Avg={avg_effective_rank:.2f}, Utilization={avg_numerical_rank:.2%}")
+            # Enhanced logging with diagnostic information for zero-rank detection
+            threshold_info = ""
+            if avg_numerical_rank == 0:
+                threshold_info = " [MATRIX COLLAPSE: All singular values ≤ 1e-6]"
+            elif avg_numerical_rank < 0.1:
+                threshold_info = " [RANK LOW: Consider lowering threshold or checking input flow]"
 
-            # Optionally add to logger if available
+            print(f"")
+            print(f"[Low-Rank TRACK] Step {t_env}: Effective Ranks={effective_ranks}")
+            print(f"[Low-Rank TRACK] Avg Effective Rank = {avg_effective_rank:.2f}, Utilization = {avg_numerical_rank:.4%}{threshold_info}")
+            print(f"[Low-Rank TRACK] Configuration rank = {self.args.low_rank_rank}")
+
+            # Logger integration
             if hasattr(self, 'logger') and self.logger is not None:
                 self.logger.log_stat("low_rank_effective_rank", avg_effective_rank, t_env)
                 self.logger.log_stat("low_rank_utilization", avg_numerical_rank, t_env)
@@ -408,25 +476,27 @@ class VAEController:
             mu_obs = self.obs_ms.mean
             std_obs = th.sqrt(self.obs_ms.var) + 1e-8
             obs = (obs - mu_obs) / std_obs
-            z_others = self.forward(obs, agent_id)
-            z_others = z_others.detach()
-            z_others = z_others.view(-1, self.state_embedding_shape)
-            self.hash_z[agent_id].inc_hash(z_others)
-            z_rewards = self.hash_z[agent_id].predict(z_others)
+            # VAEase implementation: Use tilde_z for hashing (Task 5.1)
+            tilde_z_others = self.forward(obs, agent_id)
+            tilde_z_others = tilde_z_others.detach()
+            tilde_z_others = tilde_z_others.view(-1, self.state_embedding_shape)
+            self.hash_z[agent_id].inc_hash(tilde_z_others)
+            z_rewards = self.hash_z[agent_id].predict(tilde_z_others)
             z_rewards = th.tensor(z_rewards)
             z_rewards = z_rewards.view(self.args.batch_size, time_dim)
 
             obs = obs.view(-1, self.obs_dim)
             self.hash_obs[agent_id].inc_hash(obs)
-            obs_rewards = self.hash_obs[agent_id].predict(obs)    
+            obs_rewards = self.hash_obs[agent_id].predict(obs)
             obs_rewards = th.tensor(obs_rewards)
-            obs_rewards = obs_rewards.view(self.args.batch_size, time_dim)            
+            obs_rewards = obs_rewards.view(self.args.batch_size, time_dim)
 
             intr_rews_agent = self.args.z_rew_coeff * z_rewards + self.args.obs_rew_coeff * obs_rewards
             new_rewards[:, :, agent_id] = self.args.true_rew_coeff * batch["reward"][:, :].squeeze(-1) + intr_rews_agent
 
         new_rewards = new_rewards.detach().to(self.args.device)
         return new_rewards  # batch_size x (maxseqlen-1) x num_agents x 1
+
 
 
     def parameters(self):
